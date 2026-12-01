@@ -176,6 +176,10 @@ services:
       # no automatic host.docker.internal DNS like Docker Desktop — this
       # extra_hosts entry is what makes the name resolve here.
       OLLAMA_URL: http://host.docker.internal:11434
+      # Renewal terms read with the local model (qwen3:4b on the host's Ollama),
+      # queued one at a time, proposed only where rules and model agree. Off for
+      # the public demo account whatever this says. "false" switches it off.
+      CONTRACT_TERMS_AI_ENABLED: "true"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     secrets:
@@ -207,6 +211,8 @@ services:
     build:
       args:
         NEXT_PUBLIC_API_URL: https://bcm.donatocorbacio.dev/api/v1
+        # Shows the AI terms reading (with CONTRACT_TERMS_AI_ENABLED in the backend).
+        NEXT_PUBLIC_CONTRACT_TERMS_AI: "true"
     environment:
       NEXT_PUBLIC_API_URL: https://bcm.donatocorbacio.dev/api/v1
     deploy:
