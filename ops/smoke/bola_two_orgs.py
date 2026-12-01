@@ -189,9 +189,10 @@ def seed(token, label):
 
 
 def manager(token, label):
-    created = must("POST", "/managers", token, {"firstName": "Resp", "lastName": f"{label} {RUN}",
-                                               "email": f"bola-{RUN}-{label}-mgr@example.com"})
-    username = f"bola{RUN}{label}m"
+    email = f"bola-{RUN}-{label}-mgr@example.com"
+    created = must("POST", "/managers", token, {"firstName": "Resp", "lastName": f"{label} {RUN}", "email": email})
+    # An invited account signs in with its email (the backend asks for one since the invite email, 2026-11-30).
+    username = email
     invite = must("POST", "/users/invite", token,
                   {"username": username, "role": "MANAGER", "managerId": created["id"]})
     invite_token = invite["inviteLink"].split("token=")[1]
@@ -292,7 +293,7 @@ def main():
         status, payload = call("GET", path, admin_a)
         text = json.dumps(payload)
         check(f"A's {path} holds nothing of B", status == 200 and b1["number"] not in text
-              and f"Cliente {RUN} b" not in text and f"bola{RUN}bm" not in text, f"got {status}")
+              and f"Cliente {RUN} b" not in text and f"bola-{RUN}-b1-mgr" not in text, f"got {status}")
     status, payload = call("GET", "/contracts/search?q=BOLA", mgr1_token)
     text = json.dumps(payload)
     check("manager's search holds only own contracts", status == 200 and a1["number"] in text
