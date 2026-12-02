@@ -165,9 +165,13 @@ services:
       # password, turn on two-factor, pay invoices or edit their bank details:
       # it is shared by every visitor. demo-reset.sh sets the password as admin.
       BCM_DEMO_LOCKED_USERNAME: demo
+      # The demo's public administrator (also printed on the site): it sees what
+      # an admin sees and changes nothing, every request but a read is refused.
+      BCM_DEMO_READ_ONLY_USERNAME: demo-admin
       # Every ADMIN must turn on 2FA before getting a session, except the demo's
-      # internal admin: demo-reset.sh signs in as it with a password, every night.
-      BCM_2FA_EXEMPT_USERNAMES: demo_admin
+      # internal admin (demo-reset.sh signs in as it with a password, every night)
+      # and its public, read-only administrator, whose password is public anyway.
+      BCM_2FA_EXEMPT_USERNAMES: demo_admin,demo-admin
       # Its own Redis user; the password is read from /run/secrets/REDIS_PASSWORD.
       REDIS_USERNAME: bcm
       # Every upload is scanned in production, whatever .env says.

@@ -11,6 +11,9 @@
 #   2. resets the "demo" user's password and turns off any 2FA a visitor
 #      enabled on it; setting another account's password asks for the
 #      admin's own password again (POST /auth/reauth, X-Reauth-Token)
+#   2b. creates "demo-admin" the first time: the public administrator who
+#      only looks (the backend refuses it every change,
+#      BCM_DEMO_READ_ONLY_USERNAME)
 #   3. attaches the purchase invoices (scripts/seed_demo_purchase_invoices.py):
 #      one paid by SEPA, one waiting for confirmation, one with a changed IBAN
 #      that the anti-fraud check blocks
@@ -23,8 +26,8 @@
 #     environment (same as ops/backup/backup.sh)
 #   - "demo_admin", an internal ADMIN account used only by this script and
 #     never published: its password is read from ~/.bcm_demo_admin_pw (chmod 600)
-#   - "demo" is the public account; its password is printed on the login page
-#     on purpose, so it is not a secret
+#   - "demo" and "demo-admin" are the public accounts; their passwords are
+#     printed on the login page on purpose, so they are not secrets
 #
 # Idempotent and safe to re-run by hand. Scoped to the demo organization only
 # (slug nortiva-solutions; numeric id 3 before ids became UUIDs, ADR-0009).
@@ -32,6 +35,8 @@ set -euo pipefail
 
 DEMO_USERNAME="demo"
 DEMO_PASSWORD="BcmDemo#2026"
+DEMO_ADMIN_USERNAME="demo-admin"
+DEMO_ADMIN_PASSWORD="Guarda#SenzaToccare26"
 ADMIN_USERNAME="demo_admin"
 ADMIN_PW_FILE="${ADMIN_PW_FILE:-$HOME/.bcm_demo_admin_pw}"
 
@@ -115,6 +120,25 @@ if [[ "$STATUS" == 2* ]]; then
   log "reset demo password: HTTP ${STATUS}"
 else
   log "ERROR: demo password not reset (HTTP ${STATUS})"
+fi
+
+# 2b) The public read-only administrator, created the first time. Nothing
+#     resets it afterwards, and nothing needs to: it can't change its own
+#     password or turn on 2FA (every change is refused to it), and BCM lets no
+#     admin set another admin's password.
+DEMO_ADMIN_ID=$(echo "SELECT id FROM users WHERE username='${DEMO_ADMIN_USERNAME}' AND organization_id='${ORG_ID}';" | mysql_root)
+if [[ -n "$DEMO_ADMIN_ID" ]]; then
+  log "demo-admin present"
+else
+  ADMIN_ROLE_ID=$(echo "SELECT id FROM roles WHERE role='ADMIN';" | mysql_root)
+  # A new account's password is chosen by its creator: the admin's own password first.
+  CREATE_REAUTH=$(curl -sS --fail -X POST "$BASE_URL/auth/reauth"     -H "Authorization: Bearer ${ADMIN_TOKEN}" -H "Content-Type: application/json"     -d "$(python3 -c 'import json,sys; print(json.dumps({"password": sys.argv[1]}))' "$ADMIN_PW")"     | python3 -c 'import json,sys; print(json.load(sys.stdin)["reauthToken"])') || CREATE_REAUTH=""
+  STATUS=$(curl -sS -o /dev/null -w "%{http_code}" -X POST "$BASE_URL/users"     -H "Authorization: Bearer ${ADMIN_TOKEN}" -H "X-Reauth-Token: ${CREATE_REAUTH}" -H "Content-Type: application/json"     -d "$(python3 -c 'import json,sys; print(json.dumps({"username": sys.argv[1], "password": sys.argv[2], "roleId": sys.argv[3], "verified": True}))'       "$DEMO_ADMIN_USERNAME" "$DEMO_ADMIN_PASSWORD" "$ADMIN_ROLE_ID")")
+  if [[ "$STATUS" == 2* ]]; then
+    log "demo-admin created: HTTP ${STATUS}"
+  else
+    log "ERROR: demo-admin not created (HTTP ${STATUS})"
+  fi
 fi
 
 # 3) Purchase invoices, on the two purchase contracts looked up by number
