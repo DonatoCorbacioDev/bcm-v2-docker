@@ -131,9 +131,18 @@ if [[ -n "$DEMO_ADMIN_ID" ]]; then
   log "demo-admin present"
 else
   ADMIN_ROLE_ID=$(echo "SELECT id FROM roles WHERE role='ADMIN';" | mysql_root)
+  # Every user stands for one manager (users.manager_id is NOT NULL, one user
+  # per manager): the one a failed earlier run left unlinked, else a new one.
+  # Its email is rewritten under nortiva.example every night by the seed.
+  DEMO_ADMIN_MANAGER_ID=$(echo "SELECT m.id FROM managers m LEFT JOIN users u ON u.manager_id = m.id WHERE m.organization_id='${ORG_ID}' AND u.id IS NULL AND m.first_name='Giulia' AND m.last_name='Ferraro' LIMIT 1;" | mysql_root)
+  if [[ -z "$DEMO_ADMIN_MANAGER_ID" ]]; then
+    DEMO_ADMIN_MANAGER_ID=$(curl -sS --fail -X POST "$BASE_URL/managers" -H "Authorization: Bearer ${ADMIN_TOKEN}" -H "Content-Type: application/json" \
+      -d '{"firstName": "Giulia", "lastName": "Ferraro", "email": "demo-admin@nortiva.example", "department": "Amministrazione"}' \
+      | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])') || DEMO_ADMIN_MANAGER_ID=""
+  fi
   # A new account's password is chosen by its creator: the admin's own password first.
   CREATE_REAUTH=$(curl -sS --fail -X POST "$BASE_URL/auth/reauth"     -H "Authorization: Bearer ${ADMIN_TOKEN}" -H "Content-Type: application/json"     -d "$(python3 -c 'import json,sys; print(json.dumps({"password": sys.argv[1]}))' "$ADMIN_PW")"     | python3 -c 'import json,sys; print(json.load(sys.stdin)["reauthToken"])') || CREATE_REAUTH=""
-  STATUS=$(curl -sS -o /dev/null -w "%{http_code}" -X POST "$BASE_URL/users"     -H "Authorization: Bearer ${ADMIN_TOKEN}" -H "X-Reauth-Token: ${CREATE_REAUTH}" -H "Content-Type: application/json"     -d "$(python3 -c 'import json,sys; print(json.dumps({"username": sys.argv[1], "password": sys.argv[2], "roleId": sys.argv[3], "verified": True}))'       "$DEMO_ADMIN_USERNAME" "$DEMO_ADMIN_PASSWORD" "$ADMIN_ROLE_ID")")
+  STATUS=$(curl -sS -o /dev/null -w "%{http_code}" -X POST "$BASE_URL/users"     -H "Authorization: Bearer ${ADMIN_TOKEN}" -H "X-Reauth-Token: ${CREATE_REAUTH}" -H "Content-Type: application/json"     -d "$(python3 -c 'import json,sys; print(json.dumps({"username": sys.argv[1], "password": sys.argv[2], "roleId": sys.argv[3], "managerId": sys.argv[4], "verified": True}))'       "$DEMO_ADMIN_USERNAME" "$DEMO_ADMIN_PASSWORD" "$ADMIN_ROLE_ID" "$DEMO_ADMIN_MANAGER_ID")")
   if [[ "$STATUS" == 2* ]]; then
     log "demo-admin created: HTTP ${STATUS}"
   else
