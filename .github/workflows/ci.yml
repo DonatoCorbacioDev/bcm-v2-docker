@@ -251,10 +251,15 @@ jobs:
             -H "Content-Type: application/json" \
             -d '{"tier":"PRO"}' | jq -e '.subscriptionTier == "PRO"'
 
-      - name: Call the ML forecast endpoint through the backend proxy
+      # The ML endpoints are switched off unless bcm.ai.experimental.enabled is
+      # true (backend ADR 0012), as in production: a signed-in user gets 404.
+      - name: The switched-off ML forecast answers 404
         run: |
-          curl -sf -H "Authorization: Bearer ${{ steps.register.outputs.token }}" \
-            "$API_BASE/forecast?months=3" | jq -e '.historical'
+          STATUS=$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer ${{ steps.register.outputs.token }}" \
+            "$API_BASE/forecast?months=3")
+          echo "GET /forecast -> $STATUS"
+          [ "$STATUS" = "404" ]
 
       # OWASP API8: an error of a signed-in user keeps its status. It used to
       # reach the client as a 401, and the frontend logs out on any 401.
