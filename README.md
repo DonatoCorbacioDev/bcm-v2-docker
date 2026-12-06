@@ -110,7 +110,7 @@ Ensure you have installed:
 - ✅ `openssl` to generate the JWT secret (bundled with Git for Windows, macOS and most Linux distributions)
 - ✅ Minimum 4GB RAM available for Docker
 - ✅ 10GB free disk space
-- ➖ *Optional:* [Ollama](https://ollama.com/) on the host, only for the AI features that are off by default (semantic document search with `nomic-embed-text`, clause analysis with `llama3.2`); both services reach it through `host.docker.internal`. Without it everything else works.
+- ➖ *Optional:* [Ollama](https://ollama.com/) on the host, only for the AI features, all off in a local run: reading renewal terms from PDFs with `qwen3:4b` (on in production), semantic document search with `nomic-embed-text`, clause analysis with `llama3.2`. The services reach it through `host.docker.internal`. Without it everything else works.
 
 **Verify installation:**
 
