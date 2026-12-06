@@ -181,6 +181,11 @@ jobs:
           # account in it, not a common or leaked password).
           SMOKE_ADMIN_PASSWORD: Fake-Gabbiano-Libeccio-41  # gitleaks:allow
         run: |
+          # The Terms version the backend accepts, read from its source: a
+          # version written here went stale when the Terms changed (2026-12-04).
+          TERMS_VERSION=$(sed -n 's/.*CURRENT_VERSION = "\([0-9-]*\)".*/\1/p' \
+            ../bcm-v2-backend/src/main/java/com/donatodev/bcm_backend/config/LegalTerms.java)
+          test -n "$TERMS_VERSION"
           STARTED=$(curl -sf -X POST "$API_BASE/organizations/register" \
             -H "Content-Type: application/json" \
             -d '{
@@ -190,7 +195,7 @@ jobs:
               "adminEmail": "ci-smoke@example.com",
               "adminFirstName": "CI",
               "adminLastName": "Smoke",
-              "termsVersion": "2026-10-28",
+              "termsVersion": "'"$TERMS_VERSION"'",
               "termsAccepted": true,
               "professionalUse": true,
               "onerousClausesApproved": true
