@@ -272,7 +272,12 @@ jobs:
       # OWASP API1 from the outside: two freshly registered organizations and
       # two managers, plain HTTP with real logins. One FAIL line fails the job.
       - name: Two organizations cannot reach each other's data (BOLA)
-        run: python3 ops/smoke/bola_two_orgs.py
+        run: |
+          # Same Terms version as the smoke above, read from the backend's source.
+          TERMS_VERSION=$(sed -n 's/.*CURRENT_VERSION = "\([0-9-]*\)".*/\1/p' \
+            ../bcm-v2-backend/src/main/java/com/donatodev/bcm_backend/config/LegalTerms.java)
+          test -n "$TERMS_VERSION"
+          TERMS_VERSION="$TERMS_VERSION" python3 ops/smoke/bola_two_orgs.py
         env:
           API_BASE: http://127.0.0.1:8090/api/v1
           BACKEND_CONTAINER: bcm-backend
