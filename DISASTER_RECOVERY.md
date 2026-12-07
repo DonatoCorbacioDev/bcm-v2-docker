@@ -24,7 +24,7 @@ If the Oracle account itself is gone, the bucket is gone with it: use the copy o
 
 ## 1. A new VM
 
-1. Oracle Cloud (or any provider with Ubuntu 24.04 on arm64 or amd64): `VM.Standard.A1.Flex`, 2 OCPU, 12 GB, 100 GB boot volume, Canonical Ubuntu 24.04, your SSH public key.
+1. Oracle Cloud (or any provider with Ubuntu 24.04 on arm64 or amd64): `VM.Standard.A1.Flex`, 4 OCPU, 24 GB (as production, checked 2026-12-07: the local model that reads contracts needs the memory), 100 GB boot volume, Canonical Ubuntu 24.04, your SSH public key. That is the whole Always Free allowance: with the old VM gone it stays free, beside it (a rehearsal) it is billed.
 2. **Instance metadata service: Version 2 only.** Security list: only 22, 80 and 443 in.
 3. Backups to the bucket authenticate as the VM itself: open the dynamic group `bcm-backup-vm` (Identity → Domains → Default → Dynamic groups) and make its matching rule cover the new instance (its OCID, or the compartment). The policy `bcm-backup-vm-policy` stays as it is (`SECURITY.md`, Keys and Encryption at Rest).
 4. Point the DNS record of `bcm.donatocorbacio.dev` to the new public IP now, at Porkbun (the domain's registrar and DNS: Domain Management → DNS, the `A` record of `bcm`): Caddy needs it to obtain the HTTPS certificate.
@@ -119,4 +119,4 @@ The restored secrets are the ones the attacker may have read. Once the new VM is
 
 ## Rehearsal
 
-The data part is rehearsed every month (`restore-test.sh`, monitored by its own Healthchecks.io check). The whole procedure has not been run on a real new VM: doing it on the owner's computer would start the backend with production's mail and Stripe credentials, and its schedulers could send real email. It should be rehearsed on a throwaway VM with those two replaced by dummy values.
+The data part is rehearsed every month (`restore-test.sh`, monitored by its own Healthchecks.io check). The whole procedure has not been run on a real new VM: doing it on the owner's computer would start the backend with production's mail and Stripe credentials, and its schedulers could send real email. It should be rehearsed on a throwaway VM with those two replaced by dummy values. Decided 2026-12-07: rehearsed before the first paying customer, not before. Production already takes the whole Always Free compute allowance, so the throwaway VM is billed (a few hours, expected under 1 EUR: set a budget alert, then terminate the VM and its boot volume). On it: do not add it to the `bcm-backup-vm` dynamic group, give it a temporary hostname instead of moving `bcm`'s DNS, and skip cron, backups, Healthchecks.io and UptimeRobot.
