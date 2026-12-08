@@ -39,9 +39,10 @@ sudo apt-get -y install git age iptables-persistent unattended-upgrades python3-
 # Docker Engine and the compose plugin: https://docs.docker.com/engine/install/ubuntu/
 sudo usermod -aG docker ubuntu          # then log out and back in
 # Caddy: https://caddyserver.com/docs/install#debian-ubuntu-raspbian
-# Ollama, and the two models ml uses:
+# Ollama, and the three models: nomic-embed-text (search), llama3.2:1b
+# (ml's agent), qwen3:4b (the backend reads renewal and notice terms with it):
 curl -fsSL https://ollama.com/install.sh | sh
-ollama pull nomic-embed-text && ollama pull llama3.2:1b
+ollama pull nomic-embed-text && ollama pull llama3.2:1b && ollama pull qwen3:4b
 # OCI CLI, for the offsite copies (no keys: the VM's identity is used):
 python3 -m venv ~/.oci-cli-venv && ~/.oci-cli-venv/bin/pip install oci-cli
 ```
@@ -106,6 +107,8 @@ Run inside the backend container, so the files belong to its own user.
 ## 6. Back in service
 
 1. `docker ps`: every container `healthy`; `https://bcm.donatocorbacio.dev` answers; sign in as `demo`.
+   `ollama list` shows the three models of section 2 (`qwen3:4b`, `nomic-embed-text`, `llama3.2:1b`): without
+   `qwen3:4b` the site still starts, but reading renewal and notice terms from a PDF fails.
 2. `bash ops/maintenance/weekly-checks.sh`: accounts, privileges, TLS certificate, encryption, keys, configuration, logs. It fails on the recovery bundle and the offsite copy until step 4 below. The healthcheck's MySQL account comes with the new data volume (`mysql/healthcheck-account.sql`); the journal's limits with `apply-host-hardening.sh`.
 3. Cron: `crontab -e` with the lines of `ops/host/crontab.example`, the `<UUID>`s from the Healthchecks.io dashboard (same checks as before).
 4. `bash ops/backup/backup.sh` and `bash ops/secrets/recovery-bundle.sh` by hand: both must end with the offsite copy verified.
