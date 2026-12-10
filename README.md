@@ -15,7 +15,7 @@
 
 This repository holds the **Docker Compose configuration** of BCM, the multi-tenant contracts manager:
 
-- **On your machine** — `docker compose up` builds and starts MySQL, Redis, the backend API, the web app and the ML service from the sibling repositories; Flyway creates the schema on the backend's first start
+- **On your machine** — `docker compose up` builds and starts MySQL, Redis, the backend API, the web app and the ML service from the sibling repositories; a one-shot `migrate` container applies the schema before the backend starts
 - **In production** — the same file plus [`docker-compose.prod.yml`](./docker-compose.prod.yml), behind Caddy ([`Caddyfile`](./Caddyfile)), with the nightly scripts in [`ops/`](./ops): encrypted off-site backups and the public demo reset
 
 Live demo: [bcm.donatocorbacio.dev](https://bcm.donatocorbacio.dev) (`demo` / `BcmDemo#2026`). Screenshots in the [bcm-v2-frontend README](https://github.com/DonatoCorbacioDev/bcm-v2-frontend#-screenshots).
@@ -52,12 +52,17 @@ flowchart LR
     end
     api --> data
     api -->|every upload| clamav["clamav<br/>antivirus"]
+    migrate["migrate<br/>schema, then exits"] -->|before the backend| db
+    api -->|reading renewal terms| ollama["Ollama on the VM<br/>qwen3:4b"]
     subgraph nightly["cron on the VM, every night"]
         backup["01:15 backup.sh<br/>dump + files, encrypted,<br/>copied off-site and verified"]
         reset["04:15 demo-reset.sh<br/>rebuilds the demo company"]
     end
     backup -.-> data
+    backup -.->|encrypted| bucket[("Object storage<br/>daily and weekly")]
+    bucket -.->|monthly copy| owner[("Owner's computer<br/>outside the cloud")]
     reset -.->|SQL and the real API| api
+    uptime["Uptime monitoring<br/>alerts by email"] -.-> caddy
 ```
 
 Only Caddy is reachable from outside; the containers listen on `127.0.0.1`. Caddy also keeps the metrics endpoint private.
@@ -66,19 +71,20 @@ Only Caddy is reachable from outside; the containers listen on `127.0.0.1`. Cadd
 
 ```
 bcm-v2/
-├── bcm-v2-backend/        # Spring Boot REST API
-│   ├── src/
-│   ├── pom.xml
-│   └── Dockerfile
-├── bcm-v2-frontend/       # Next.js Web Application
-│   ├── app/
-│   ├── components/
-│   ├── package.json
-│   └── Dockerfile
-└── bcm-v2-docker/         # 👉 This repository
-    ├── docker-compose.yml
-    ├── .env               # Your credentials (git-ignored)
-    └── .env.example       # Template file
+├── bcm-v2-backend/            # Spring Boot REST API (and its Dockerfile)
+├── bcm-v2-frontend/           # Next.js web app (and its Dockerfile)
+├── bcm-v2-ml/                 # FastAPI ML service, optional
+└── bcm-v2-docker/             # 👉 This repository
+    ├── docker-compose.yml     # the stack, on your machine
+    ├── docker-compose.prod.yml# production overrides: secrets, limits, TLS to MySQL
+    ├── Caddyfile              # HTTPS reverse proxy in production
+    ├── mysql/ redis/ clamav/  # images: official ones with system packages updated
+    ├── ops/                   # backup, demo reset, MySQL and Redis accounts, host settings, smoke tests
+    ├── docs/OPERATIONS.md     # everyday commands and troubleshooting
+    ├── DISASTER_RECOVERY.md   # rebuilding production from nothing
+    ├── INCIDENT_RESPONSE.md   # what to do when something goes wrong
+    ├── .env                   # your credentials (git-ignored)
+    └── .env.example           # template
 ```
 
 ---
@@ -288,346 +294,9 @@ Once all services are running:
 
 ---
 
-## 🎮 Common Commands
+## 🎮 Everyday commands and troubleshooting
 
-### Container Management
-
-```bash
-# Start all services
-docker compose up -d
-
-# Stop all services (keeps data)
-docker compose down
-
-# Stop and remove all data (fresh start)
-docker compose down -v
-
-# Restart a specific service
-docker compose restart backend
-docker compose restart frontend
-
-# Rebuild after code changes
-docker compose up -d --build
-
-# Rebuild specific service
-docker compose up -d --build backend
-```
-
-### Viewing Logs
-
-```bash
-# All logs (real-time)
-docker compose logs -f
-
-# Last 100 lines from backend
-docker compose logs --tail=100 backend
-
-# Follow only errors
-docker compose logs -f | grep ERROR
-
-# Export logs to file
-docker compose logs > logs.txt
-```
-
-### Database Operations
-
-```bash
-# Connect to MySQL CLI
-docker exec -it bcm-mysql mysql -uroot -p
-
-# Backup database
-docker exec bcm-mysql mysqldump -uroot -p bcm > backup.sql
-
-# Restore database
-docker exec -i bcm-mysql mysql -uroot -p bcm < backup.sql
-
-# View database size
-docker exec bcm-mysql mysql -uroot -p -e "SELECT table_schema AS 'Database', ROUND(SUM(data_length + index_length) / 1024 / 1024, 2) AS 'Size (MB)' FROM information_schema.tables WHERE table_schema='bcm' GROUP BY table_schema;"
-```
-
-### Container Shell Access
-
-```bash
-# Access backend container shell
-docker exec -it bcm-backend /bin/bash
-
-# Access frontend container shell
-docker exec -it bcm-frontend /bin/sh
-
-# Access MySQL container shell
-docker exec -it bcm-mysql /bin/bash
-```
-
----
-
-## 🐛 Troubleshooting
-
-### Problem: Backend won't start
-
-**Symptoms:**
-- `bcm-backend` container exits immediately
-- Logs show "Connection refused" or "Access denied"
-
-**Solution:**
-
-```bash
-# 1. Check MySQL is running
-docker compose ps mysql
-
-# 2. Verify MySQL is healthy (wait 30 seconds after start)
-docker compose logs mysql | grep "ready for connections"
-
-# 3. Check environment variables
-docker exec bcm-backend printenv | grep DB
-
-# 4. Test MySQL connection from backend container
-docker exec bcm-backend mysql -h bcm-mysql -u bcm_user -p
-
-# 5. Restart backend after MySQL is ready
-docker compose restart backend
-```
-
----
-
-### Problem: Frontend can't connect to backend
-
-**Symptoms:**
-- Login fails with "Network Error"
-- Frontend shows "Failed to fetch"
-
-**Solution:**
-
-```bash
-# 1. Verify backend is accessible
-curl http://localhost:8090/api/v1/actuator/health
-
-# 2. Check frontend environment variable
-docker exec bcm-frontend printenv | grep NEXT_PUBLIC_API_URL
-
-# 3. Verify network connectivity
-docker exec bcm-frontend ping bcm-backend
-
-# 4. Check CORS configuration in backend
-docker compose logs backend | grep CORS
-
-# 5. Restart frontend
-docker compose restart frontend
-```
-
----
-
-### Problem: Port already in use
-
-**Symptoms:**
-- `Error: bind: address already in use`
-
-**Solution:**
-
-```bash
-# Windows: Find and kill process using port 3000/8090/3307
-netstat -ano | findstr :3000
-taskkill /PID <PID> /F
-
-# Linux/Mac: Find and kill process
-lsof -ti:3000 | xargs kill -9
-
-# Or change ports in docker-compose.yml:
-# ports:
-#   - "3001:3000"  # Use 3001 instead of 3000
-```
-
----
-
-### Problem: Database schema not created
-
-**Symptoms:**
-- Backend logs: "Table 'bcm.users' doesn't exist"
-
-**Solution:**
-
-The schema is created automatically by **Flyway** on backend startup (not by MySQL init scripts). If the tables are missing:
-
-```bash
-# 1. Check Flyway migration logs
-docker compose logs backend | grep -i flyway
-
-# 2. Verify MySQL is healthy before backend starts
-docker compose logs mysql | grep "ready for connections"
-
-# 3. Restart with a fresh volume (Flyway will re-run all migrations)
-docker compose down -v
-docker compose up -d
-```
-
----
-
-### Problem: Changes not reflected after rebuild
-
-**Symptoms:**
-- Code changes don't appear after `docker compose up --build`
-
-**Solution:**
-
-```bash
-# Full rebuild without cache
-docker compose build --no-cache backend
-docker compose up -d
-
-# Or remove everything and rebuild
-docker compose down -v --rmi all
-docker compose up -d --build
-```
-
----
-
-### Problem: Out of memory / containers crashing
-
-**Symptoms:**
-- Containers exit with code 137 or 143
-- Docker Desktop shows high memory usage
-
-**Solution:**
-
-1. **Increase Docker memory limit:**
-   - Docker Desktop → Settings → Resources → Memory → Set to 6GB+
-
-2. **Limit container resources in docker-compose.yml:**
-
-```yaml
-backend:
-  deploy:
-    resources:
-      limits:
-        memory: 2G
-      reservations:
-        memory: 1G
-```
-
-3. **Clean up unused resources:**
-
-```bash
-# Remove unused images, containers, volumes
-docker system prune -a --volumes
-
-# Check disk usage
-docker system df
-```
-
----
-
-### Problem: JWT token errors
-
-**Symptoms:**
-- Backend logs: "DecodingException: Illegal base64 character"
-- Login returns 401 Unauthorized
-
-**Solution:**
-
-```bash
-# 1. Verify JWT_SECRET is base64 encoded
-docker exec bcm-backend printenv JWT_SECRET
-
-# 2. Generate new valid key
-openssl rand -base64 64
-
-# 3. Update .env file with new key
-
-# 4. Restart backend
-docker compose restart backend
-```
-
----
-
-## 🔧 Development Workflow
-
-### Making Code Changes
-
-**Backend changes:**
-
-```bash
-# 1. Edit code in bcm-v2-backend/src/...
-
-# 2. Rebuild and restart backend
-docker compose up -d --build backend
-
-# 3. View logs for errors
-docker compose logs -f backend
-```
-
-**Frontend changes:**
-
-```bash
-# 1. Edit code in bcm-v2-frontend/app/... or components/...
-
-# 2. Rebuild and restart frontend
-docker compose up -d --build frontend
-
-# 3. View logs
-docker compose logs -f frontend
-```
-
-**Hot reload alternative (faster development):**
-
-For rapid development, run services locally instead of in Docker:
-
-```bash
-# Terminal 1: MySQL only in Docker
-docker compose up -d mysql
-
-# Terminal 2: Backend locally
-cd ../bcm-v2-backend
-mvn spring-boot:run
-
-# Terminal 3: Frontend locally
-cd ../bcm-v2-frontend
-npm run dev
-```
-
----
-
-## 🧹 Cleanup
-
-### Remove containers but keep data
-
-```bash
-docker compose down
-```
-
-### Remove containers AND all data (fresh start)
-
-```bash
-docker compose down -v
-```
-
-### Remove everything including images
-
-```bash
-docker compose down -v --rmi all
-```
-
-### Complete Docker cleanup (all projects)
-
-```bash
-# ⚠️ WARNING: This removes ALL Docker resources on your machine
-
-# Stop all running containers
-docker stop $(docker ps -aq)
-
-# Remove all containers
-docker rm $(docker ps -aq)
-
-# Remove all images
-docker rmi $(docker images -q)
-
-# Remove all volumes
-docker volume prune -a
-
-# Remove all networks
-docker network prune
-
-# Clean build cache
-docker builder prune -a
-```
+Logs, database backup and restore, shells, rebuilding after a change, fixing a backend that won't start, freeing a port, a clean start: [docs/OPERATIONS.md](./docs/OPERATIONS.md).
 
 ---
 
@@ -644,7 +313,8 @@ How the live demo runs, on one cloud VM:
 | **ML database account** | [`ops/mysql/create-ml-readonly-user.sh`](./ops/mysql/create-ml-readonly-user.sh), once: the ML service reads through its own account with `SELECT` on three tables only |
 | **Backend database account** | [`ops/mysql/create-app-runtime-user.sh`](./ops/mysql/create-app-runtime-user.sh), once: the backend runs with an account that only reads and writes rows (`SELECT`, `INSERT`, `UPDATE`, `DELETE`); `DB_USERNAME`, which can change the schema, is left to Flyway at startup |
 | **Tenant isolation check** | [`ops/smoke/bola_two_orgs.py`](./ops/smoke/bola_two_orgs.py) registers two organizations and two managers on a dev-profile stack and tries every cross-organization and cross-manager access over plain HTTP; it runs in CI on every push. Never against production |
-| **Deploy** | `git pull` in the repositories, then rebuild only the service that changed (`up -d --build --no-deps backend`); Flyway migrates on start, health checks confirm |
+| **Deploy** | `git pull` in the repositories, then rebuild only the services that changed (`up -d --build --no-deps backend`); with a new migration, `migrate` is rebuilt with the backend and runs first; health checks confirm |
+| **Recovery** | [DISASTER_RECOVERY.md](./DISASTER_RECOVERY.md): at most 24 hours of data lost, back within half a working day, a copy of the backups outside the cloud provider; [INCIDENT_RESPONSE.md](./INCIDENT_RESPONSE.md) for the first hour of an incident |
 | **Monitoring** | External uptime checks on the site and the API, with alerts |
 
 ## 🔒 Security Notes
@@ -665,7 +335,7 @@ How the live demo runs, on one cloud VM:
 
 - **Backend:** [bcm-v2-backend](https://github.com/DonatoCorbacioDev/bcm-v2-backend) - Spring Boot REST API, with the product story and the architecture
 - **Frontend:** [bcm-v2-frontend](https://github.com/DonatoCorbacioDev/bcm-v2-frontend) - Next.js web application
-- **ML service:** [bcm-v2-ml](https://github.com/DonatoCorbacioDev/bcm-v2-ml) - FastAPI service for risk scoring, forecasting, anomaly detection and LLM-based clause analysis
+- **ML service:** [bcm-v2-ml](https://github.com/DonatoCorbacioDev/bcm-v2-ml) - FastAPI service (switched off, being redone) and the research behind the AI reading of renewal terms
 
 ### Documentation
 
