@@ -207,7 +207,7 @@ services:
     environment:
       # TLS required (MySQL refuses plain connections); on a laptop the
       # server's certificate is not checked, its CA being new with each
-      # volume. Production checks it (sslMode=VERIFY_CA, docker-compose.prod.yml).
+      # volume. Production checks it and its name (sslMode=VERIFY_IDENTITY, docker-compose.prod.yml).
       DB_URL: jdbc:mysql://mysql:3306/bcm?sslMode=REQUIRED&serverTimezone=UTC
       DB_USERNAME: ${DB_USERNAME:-bcm_user}
       DB_PASSWORD: ${DB_PASSWORD:-bcm_password}
@@ -245,7 +245,7 @@ services:
     environment:
       # TLS required (MySQL refuses plain connections); on a laptop the
       # server's certificate is not checked, its CA being new with each
-      # volume. Production checks it (sslMode=VERIFY_CA, docker-compose.prod.yml).
+      # volume. Production checks it and its name (sslMode=VERIFY_IDENTITY, docker-compose.prod.yml).
       DB_URL: jdbc:mysql://mysql:3306/bcm?sslMode=REQUIRED&serverTimezone=UTC
       # The migrations ran in migrate: Flyway here only checks them.
       FLYWAY_MIGRATE_ON_START: "false"

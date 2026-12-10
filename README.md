@@ -230,10 +230,11 @@ docker compose logs -f mysql
 **What happens during startup:**
 
 1. 🗄️ MySQL and Redis containers start; MySQL creates the empty `bcm` database
-2. 🔧 Backend builds with Maven and starts Spring Boot; **Flyway** creates the schema by applying every migration, then the demo account is seeded
-3. 🧠 ML service builds and starts FastAPI
-4. 🎨 Frontend builds with npm and starts Next.js
-5. ✅ All services become healthy
+2. 🔧 The backend image builds with Maven; the one-shot **`migrate`** container uses it to apply every Flyway migration, then exits
+3. 🚀 The backend starts Spring Boot once `migrate` has finished, and seeds the demo account
+4. 🧠 ML service builds and starts FastAPI
+5. 🎨 Frontend builds with npm and starts Next.js
+6. ✅ All services become healthy
 
 **Expected build time:**
 - First build: 5-10 minutes (downloads dependencies)
@@ -311,10 +312,10 @@ How the live demo runs, on one cloud VM:
 | **Backups** | [`ops/backup/backup.sh`](./ops/backup/backup.sh) every night: database dump and uploaded files, encrypted for a key kept off the server, copied off-site and verified byte by byte; [`restore-test.sh`](./ops/backup/restore-test.sh) proves a backup actually restores |
 | **Public demo** | [`ops/demo/demo-reset.sh`](./ops/demo/demo-reset.sh) every night: rebuilds the demo company from `seed-demo-org.sql`, removes its old files, attaches the sample invoices and contract PDF through the real API, and checks the result |
 | **ML database account** | [`ops/mysql/create-ml-readonly-user.sh`](./ops/mysql/create-ml-readonly-user.sh), once: the ML service reads through its own account with `SELECT` on three tables only |
-| **Backend database account** | [`ops/mysql/create-app-runtime-user.sh`](./ops/mysql/create-app-runtime-user.sh), once: the backend runs with an account that only reads and writes rows (`SELECT`, `INSERT`, `UPDATE`, `DELETE`); `DB_USERNAME`, which can change the schema, is left to Flyway at startup |
+| **Backend database account** | [`ops/mysql/create-app-runtime-user.sh`](./ops/mysql/create-app-runtime-user.sh), once: the backend runs with an account that only reads and writes rows (`SELECT`, `INSERT`, `UPDATE`, `DELETE`); `DB_USERNAME`, which can change the schema, is used only by the `migrate` container |
 | **Tenant isolation check** | [`ops/smoke/bola_two_orgs.py`](./ops/smoke/bola_two_orgs.py) registers two organizations and two managers on a dev-profile stack and tries every cross-organization and cross-manager access over plain HTTP; it runs in CI on every push. Never against production |
 | **Deploy** | `git pull` in the repositories, then rebuild only the services that changed (`up -d --build --no-deps backend`); with a new migration, `migrate` is rebuilt with the backend and runs first; health checks confirm |
-| **Recovery** | [DISASTER_RECOVERY.md](./DISASTER_RECOVERY.md): at most 24 hours of data lost, back within half a working day, a copy of the backups outside the cloud provider; [INCIDENT_RESPONSE.md](./INCIDENT_RESPONSE.md) for the first hour of an incident |
+| **Recovery** | [DISASTER_RECOVERY.md](./DISASTER_RECOVERY.md), with a copy of the backups outside the cloud provider. Targets: at most 24 hours of data lost, back within half a working day. Restoring the data is rehearsed every month; the whole rebuild on a new VM is written step by step but not yet rehearsed (planned before the first paying customer); [INCIDENT_RESPONSE.md](./INCIDENT_RESPONSE.md) for the first hour of an incident |
 | **Monitoring** | External uptime checks on the site and the API, with alerts |
 
 ## 🔒 Security Notes
@@ -380,7 +381,7 @@ Thanks to:
 **⭐ If you're a recruiter or technical reviewer**, this Docker setup demonstrates:
 - Multi-service orchestration (MySQL, backend, frontend, ML) with health checks and dependency ordering
 - Non-root containers and Docker secrets in production (files in `/run/secrets`, never environment variables)
-- Database initialization automation via Flyway on backend startup
+- Schema migrations in their own one-shot container (Flyway), before the backend starts
 - Named volumes for data persistence across `docker compose down`
 
 The base compose file is meant for your machine; production adds `docker-compose.prod.yml`, Caddy and the `ops/` scripts (see [Production](#-production)). What is still open is listed in `SECURITY.md`.

@@ -63,14 +63,14 @@ docker exec bcm-mysql mysql -uroot -p -e "SELECT table_schema AS 'Database', ROU
 ### Container Shell Access
 
 ```bash
-# Access backend container shell
-docker exec -it bcm-backend /bin/bash
+# Access backend container shell (Alpine: sh, no bash)
+docker exec -it bcm-backend /bin/sh
 
 # Access frontend container shell
 docker exec -it bcm-frontend /bin/sh
 
 # Access MySQL container shell
-docker exec -it bcm-mysql /bin/bash
+docker exec -it bcm-mysql bash
 ```
 
 ---
@@ -96,7 +96,7 @@ docker compose logs mysql | grep "ready for connections"
 docker exec bcm-backend printenv | grep DB
 
 # 4. Test MySQL connection from backend container
-docker exec bcm-backend mysql -h bcm-mysql -u bcm_user -p
+docker exec -it bcm-mysql mysql -u bcm_user -p bcm   # the client is in the MySQL container, not in the backend's
 
 # 5. Restart backend after MySQL is ready
 docker compose restart backend
@@ -160,16 +160,16 @@ lsof -ti:3000 | xargs kill -9
 
 **Solution:**
 
-The schema is created automatically by **Flyway** on backend startup (not by MySQL init scripts). If the tables are missing:
+The schema is created by **Flyway** in the one-shot `migrate` container, which runs before the backend starts (not by MySQL init scripts). If the tables are missing:
 
 ```bash
-# 1. Check Flyway migration logs
-docker compose logs backend | grep -i flyway
+# 1. Check the migration logs
+docker compose logs migrate
 
 # 2. Verify MySQL is healthy before backend starts
 docker compose logs mysql | grep "ready for connections"
 
-# 3. Restart with a fresh volume (Flyway will re-run all migrations)
+# 3. Restart with a fresh volume (migrate will apply every migration again)
 docker compose down -v
 docker compose up -d
 ```
