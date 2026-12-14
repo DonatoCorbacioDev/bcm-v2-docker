@@ -335,18 +335,22 @@ Checked with Trivy's licence scanner on 2026-12-14, on the backend's SBOM, the f
 
 - **No AGPL or SSPL code in BCM's own services**, the licences that would require publishing
   the source of a service offered over the network. Most libraries are MIT, Apache-2.0 or BSD.
-- **LGPL, MPL and EPL libraries** (for example `sharp` in the frontend, Logback, OpenPDF,
+- **LGPL, MPL and EPL libraries** (for example libvips, the image library `sharp` brings in
+  the `@img/sharp-libvips-*` packages, while `sharp` itself is Apache-2.0; Logback, OpenPDF,
   `certifi`) are used unmodified, as separate libraries; several are dual-licensed and the
   permissive option applies.
-- **The operating-system packages** inside the images (Alpine, Debian) are largely GPL: they
+- **The operating-system packages** inside the images (Alpine, Debian, Oracle Linux for
+  MySQL) are largely GPL: they
   are the base system the services run on, not linked into BCM's code.
 - **MySQL Connector/J is GPL-2.0 with the Universal FOSS Exception.** BCM is not open source,
   so the exception does not apply; the GPL's conditions apply when the software is
   distributed, and BCM runs as a hosted service. Selling BCM for installation on a
   customer's own servers would change this: the MariaDB Connector/J (LGPL) works with MySQL
   and would replace it.
-- **Redis 7.4 is under RSALv2 / SSPLv1**, not an open-source licence. Using it inside an
-  application, as BCM does, is allowed; offering Redis itself as a service to others is not.
+- **Redis 7.4 is under RSALv2 / SSPLv1** (the user picks one), not an open-source licence.
+  Using it inside an application, as BCM does, is allowed under both. Offering Redis itself
+  as a service to others is not allowed under RSALv2, and under SSPLv1 requires publishing
+  the source of the whole service.
 - **Kept out on purpose:** XGBoost is not in the ML image (it pulled a proprietary NVIDIA
   library for GPUs the server does not have), and the SpotBugs tools are not in the backend
   jar; both are needed only to build or train.
