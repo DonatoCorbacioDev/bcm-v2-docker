@@ -197,9 +197,11 @@ docker exec bcm-backend sh -c 'unzip -l /app/app.jar | grep -oE "BOOT-INF/lib/(s
 docker exec bcm-frontend node -p 'require("next/package.json").version'
 # Servizio ML: un pacchetto Python
 docker exec bcm-ml pip show prophet
-# Pacchetti del sistema: Alpine (backend, frontend, redis) e Debian (clamav, ml, mysql)
+# Pacchetti del sistema: Alpine (backend, frontend, redis), Debian (clamav, ml),
+# Oracle Linux (mysql)
 docker exec bcm-redis sh -c 'apk info -v | grep -E "^libssl"'
 docker exec bcm-clamav dpkg-query -W libssl3t64
+docker exec bcm-mysql rpm -q openssl-libs
 # Il server stesso (Ubuntu)
 dpkg-query -W openssl
 ```
@@ -245,9 +247,19 @@ Il punteggio della CVE (CVSS) è generico. Chiediti:
 ### 9.4 Correggere
 
 1. Aggiorna alla versione corretta: la proposta di Dependabot, oppure a mano nel
-   `pom.xml`, `package.json`, `requirements.txt` o `Dockerfile`. Per un pacchetto del
-   sistema senza immagine nuova basta ricostruire: i Dockerfile aggiornano già i pacchetti
-   (`apk upgrade`, `apt-get upgrade`).
+   `pom.xml`, `package.json`, `requirements.txt` o `Dockerfile`.
+   **Un pacchetto del sistema** (OpenSSL, libc...) senza un'immagine nuova: i Dockerfile lo
+   aggiornano (`apk upgrade`, `apt-get upgrade`, `microdnf update`), ma Docker riusa i
+   passaggi già fatti se il Dockerfile non è cambiato, e il pacchetto resterebbe vecchio.
+   Ricostruisci senza memoria, scaricando di nuovo l'immagine di base (qui il backend;
+   per un altro servizio cambia il nome):
+
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.prod.yml build --pull --no-cache backend
+   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps backend
+   ```
+
+   Poi controlla con i comandi del §9.1 che la versione sia cambiata davvero.
 2. Se il difetto è in una libreria portata da un'altra: forza la versione corretta (come per
    `commons-compress` nel `pom.xml`). Se la versione corretta non esiste ancora, resta
    contenuto.
