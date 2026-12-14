@@ -328,6 +328,47 @@ How the live demo runs, on one cloud VM:
 - ✅ Every uploaded file scanned by ClamAV before the backend reads or stores it; Caddy refuses API bodies over 11 MB
 - ⚠️ Still open: no secrets manager (Vault, KMS), a single VM (no orchestration, no failover) — see [SECURITY.md](./SECURITY.md)
 
+## ⚖️ Third-party licences
+
+Checked with Trivy's licence scanner on 2026-12-14, on the backend's SBOM, the frontend's
+`package-lock.json` and the built ML image. This is an engineering check, not a legal opinion.
+
+- **No AGPL or SSPL code in BCM's own services**, the licences that would require publishing
+  the source of a service offered over the network. Most libraries are MIT, Apache-2.0 or BSD.
+- **LGPL, MPL and EPL libraries** (for example `sharp` in the frontend, Logback, OpenPDF,
+  `certifi`) are used unmodified, as separate libraries; several are dual-licensed and the
+  permissive option applies.
+- **The operating-system packages** inside the images (Alpine, Debian) are largely GPL: they
+  are the base system the services run on, not linked into BCM's code.
+- **MySQL Connector/J is GPL-2.0 with the Universal FOSS Exception.** BCM is not open source,
+  so the exception does not apply; the GPL's conditions apply when the software is
+  distributed, and BCM runs as a hosted service. Selling BCM for installation on a
+  customer's own servers would change this: the MariaDB Connector/J (LGPL) works with MySQL
+  and would replace it.
+- **Redis 7.4 is under RSALv2 / SSPLv1**, not an open-source licence. Using it inside an
+  application, as BCM does, is allowed; offering Redis itself as a service to others is not.
+- **Kept out on purpose:** XGBoost is not in the ML image (it pulled a proprietary NVIDIA
+  library for GPUs the server does not have), and the SpotBugs tools are not in the backend
+  jar; both are needed only to build or train.
+
+To run the check again (from the folder that holds the four repositories, with each built):
+
+```bash
+TRIVY=aquasec/trivy:0.76.1
+# Backend: the SBOM every build writes
+docker run --rm -v "$PWD/bcm-v2-backend/target/classes/META-INF/sbom:/sbom:ro" $TRIVY \
+  sbom --scanners license /sbom/application.cdx.json
+# Frontend: the npm lock file
+docker run --rm -v "$PWD/bcm-v2-frontend:/src:ro" $TRIVY \
+  fs --scanners license --skip-dirs /src/.next /src
+# ML service and any other image: what actually ships, system packages included
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock $TRIVY \
+  image --scanners license bcm-v2-docker-ml
+```
+
+Add `--severity CRITICAL,HIGH` to see only the licences Trivy classes as restricted or
+forbidden.
+
 ---
 
 ## 📚 Additional Resources
