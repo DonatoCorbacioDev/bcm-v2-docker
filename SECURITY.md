@@ -106,7 +106,7 @@ logging:
 
 - [ ] **Log aggregation** - ELK, Splunk, Datadog
 - [ ] **Container monitoring** - Prometheus, cAdvisor
-- [ ] **Security scanning** - Continuous vulnerability scanning
+- [x] **Security scanning** - Trivy on every push and every Monday (`image-scan.yml`); Dependabot on all repositories; what to do when a CVE arrives: [INCIDENT_RESPONSE.md §9](./INCIDENT_RESPONSE.md#9-è-arrivata-una-cve)
 - [ ] **Audit logs** - Track all Docker operations
 
 ### Health Checks & Restarts

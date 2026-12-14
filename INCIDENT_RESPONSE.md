@@ -3,7 +3,8 @@
 Cosa fare, in ordine, quando BCM è attaccato o si sospetta che lo sia. Scritto
 il 2026-11-26. In italiano di proposito: è il documento da seguire sotto
 pressione. Il ripristino vero e proprio è in [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md);
-qui c'è tutto quello che viene prima e dopo.
+qui c'è tutto quello che viene prima e dopo. Se invece è uscito un difetto noto
+(una CVE) in un componente di BCM e nessuno ha attaccato: §9.
 
 > **Regola d'oro: prima di cancellare o ricostruire, copia le prove.**
 > E tieni un registro: ora, cosa hai visto, cosa hai fatto. Serve per capire,
@@ -26,6 +27,7 @@ cd ~/bcm-v2/bcm-v2-docker
 | Molti eventi di sicurezza | resoconto settimanale; pagina Registro attività (admin) |
 | File infetto caricato | log del backend (ClamAV) |
 | Un cliente segnala dati strani, email che non ha mandato, accessi che non ha fatto | lui |
+| Un difetto noto (CVE) in una libreria, un'immagine o il sistema | Dependabot (avviso o proposta), Trivy rosso il lunedì, notizie: vai al §9 |
 
 ## 2. Primi 15 minuti: quanto è grave?
 
@@ -176,3 +178,122 @@ Prima di avere clienti paganti, far rivedere questa sezione al legale.
 2. Chiudere la falla, con un test che la riproduca.
 3. Scrivere in `handoff/` una pagina: cosa è successo, quando, come, cosa è cambiato.
 4. Rimettere online solo quando la falla è chiusa e i segreti sono nuovi.
+
+## 9. È arrivata una CVE
+
+Una CVE è un difetto di sicurezza pubblicato in un componente: una libreria, un'immagine
+Docker, un pacchetto del sistema. Non vuol dire che BCM sia colpito. **Una CVE richiede
+decisioni, non solo un aggiornamento** (Paolo Rizzello, DevFest Bari 2026). Cinque passi,
+in ordine; annota ognuno nel registro, come per un attacco.
+
+### 9.1 Identificare: BCM usa quel componente, in quella versione?
+
+Guarda la versione **in produzione**, non solo nel repository: è quella che conta.
+
+```bash
+# Backend: le librerie dentro il jar (qui Spring e BouncyCastle)
+docker exec bcm-backend sh -c 'unzip -l /app/app.jar | grep -oE "BOOT-INF/lib/(spring-web|bcprov)[^ ]*"'
+# Frontend: la versione di un pacchetto npm (qui Next.js)
+docker exec bcm-frontend node -p 'require("next/package.json").version'
+# Servizio ML: un pacchetto Python
+docker exec bcm-ml pip show prophet
+# Pacchetti del sistema: Alpine (backend, frontend, redis) e Debian (clamav, ml, mysql)
+docker exec bcm-redis sh -c 'apk info -v | grep -E "^libssl"'
+docker exec bcm-clamav dpkg-query -W libssl3t64
+# Il server stesso (Ubuntu)
+dpkg-query -W openssl
+```
+
+Per un quadro completo: l'elenco dei componenti (SBOM) che la CI del backend allega a ogni
+build, e Trivy sulle immagini, lanciabile a mano da GitHub (Actions → Image scan → Run
+workflow). Se il componente non c'è, o la versione è già corretta: annota e chiudi.
+
+### 9.2 Valutare: nel nostro caso, quanto è grave?
+
+Il punteggio della CVE (CVSS) è generico. Chiediti:
+
+- **Il codice difettoso si usa davvero?** Una funzione che BCM non chiama, o un'opzione
+  spenta, non è raggiungibile.
+- **Chi può arrivarci?** Da internet senza login (grave), solo da utenti registrati, solo
+  dall'interno della rete Docker, solo durante la build (quasi mai grave in produzione).
+- **Servono condizioni particolari?** Sistema operativo, configurazione, una funzione
+  attivata (ad esempio l'AI sperimentale, spenta in produzione).
+
+| Esito | Cosa fai |
+|---|---|
+| Non coinvolti | annota il perché e chiudi |
+| Coinvolti, rischio basso | correggi con il prossimo deploy (giorni) |
+| Coinvolti, raggiungibile da internet | contieni subito (§9.3) e correggi in giornata |
+| Già sfruttata su BCM | non è più una CVE ma un attacco: §2, livello C |
+
+### 9.3 Contenere, se la correzione non è pronta
+
+- **Spegnere una funzione**: le funzioni AI sperimentali sono già spente
+  (`EXPERIMENTAL_AI_ENABLED=false`); altre si spengono togliendo il servizio dal deploy
+  (ad esempio `docker compose stop ml`: il resto di BCM continua a funzionare).
+- **Bloccare un percorso** in Caddy aggiungendo `respond /percorso/* 503` al sito in
+  `/etc/caddy/Caddyfile`. Prima la copia, poi la validazione **come utente `caddy`** (con
+  `sudo caddy validate` nascono log di root e la ricarica fallisce), poi la ricarica:
+
+  ```bash
+  sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak
+  sudo -u caddy caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+  # se qualcosa non va: sudo cp /etc/caddy/Caddyfile.bak /etc/caddy/Caddyfile && sudo systemctl reload caddy
+  ```
+- **Mettere il sito offline**, solo se il difetto è grave e raggiungibile da tutti: §3.3.
+
+### 9.4 Correggere
+
+1. Aggiorna alla versione corretta: la proposta di Dependabot, oppure a mano nel
+   `pom.xml`, `package.json`, `requirements.txt` o `Dockerfile`. Per un pacchetto del
+   sistema senza immagine nuova basta ricostruire: i Dockerfile aggiornano già i pacchetti
+   (`apk upgrade`, `apt-get upgrade`).
+2. Se il difetto è in una libreria portata da un'altra: forza la versione corretta (come per
+   `commons-compress` nel `pom.xml`). Se la versione corretta non esiste ancora, resta
+   contenuto.
+3. CI verde, poi deploy dei soli servizi toccati. Se cambia una migrazione, anche `migrate`:
+
+   ```bash
+   cd ~/bcm-v2 && (cd bcm-v2-backend && git pull origin main)    # i repository toccati
+   cd bcm-v2-docker && docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --no-deps backend
+   ```
+
+### 9.5 Verificare
+
+- Ripeti i comandi del §9.1 **in produzione**: la versione deve essere quella corretta in
+  ogni container che la usa, non solo in uno.
+- Dopo un deploy: container sani, nessun riavvio, log puliti, utenti e permessi dei volumi
+  come prima (`docker exec bcm-backend id`, `ls -lnd /app/uploads`).
+- Lancia Trivy a mano (Actions → Image scan): deve tornare verde.
+- Scrivi in `handoff/STATUS.md` cosa è arrivato, l'esito della valutazione e cosa è
+  cambiato.
+
+### 9.6 Un caso vero: GHSA-2464-fhr4-w9xw (3 dicembre 2026)
+
+Un avviso su Next.js: esecuzione di codice da remoto tramite l'ottimizzazione delle
+immagini SVG, colpite le versioni da 16.0.0 a 16.4.0. **Identificare**: in produzione
+Next.js 16.4.5 e `sharp` 0.35.5, cioè già le versioni corrette. **Valutare**: il difetto
+riguarda solo Linux con glibc, mentre il container usa Alpine (musl), e BCM non usa
+`next/image`. Esito: non coinvolti, nessuna modifica. Tempo: mezz'ora, senza toccare
+la produzione.
+
+### 9.7 Prevenire: componenti a fine vita
+
+Un componente a fine vita (EOL) non riceve più correzioni: la prossima CVE resterà aperta.
+Controlla le date su [endoflife.date](https://endoflife.date) quando aggiorni una versione
+principale, e almeno ogni sei mesi.
+
+| Componente | Versione | Correzioni fino a |
+|---|---|---|
+| Spring Boot | 4.1 | luglio 2027 |
+| Next.js | 16 | ottobre 2027 |
+| Python (servizio ML) | 3.12 | ottobre 2028 |
+| Node.js | 26 | aprile 2029 |
+| Ubuntu (server) | 24.04 | maggio 2029 |
+| Redis | 7.4 | dicembre 2029 |
+| MySQL | 8.4 | aprile 2032 |
+| Java (Temurin) | 25 | settembre 2033 |
+
+Date verificate il 2026-12-14. Il 14/12 l'immagine che compila il backend usava Java 26,
+portato da Dependabot e a fine vita da settembre: ora è Java 25 LTS, e la CI del backend
+fallisce se nel Dockerfile torna un Java non LTS.
