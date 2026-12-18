@@ -8,7 +8,7 @@ This repository contains the Docker Compose configuration for the BCM v2.0 appli
 
 ## 🐛 Reporting a Vulnerability
 
-**📧 Email:** donatocorbacio92@gmail.com  
+**📧 Email:** dc@donatocorbacio.dev  
 **Subject:** `[SECURITY] BCM Docker - [Brief Description]`
 
 **⚠️ DO NOT open a public GitHub issue for security vulnerabilities.**
@@ -262,7 +262,7 @@ The configuration production runs is the hardened one: `docker-compose.yml` (cap
 
 ## 📞 Contact
 
-**Security Contact:** donatocorbacio92@gmail.com  
+**Security Contact:** dc@donatocorbacio.dev  
 **Project Maintainer:** Donato Corbacio  
 **GitHub:** [@DonatoCorbacioDev](https://github.com/DonatoCorbacioDev)
 

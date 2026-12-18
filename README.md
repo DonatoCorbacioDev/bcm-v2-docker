@@ -394,7 +394,7 @@ forbidden.
 ## 👨‍💻 About
 
 **Author:** Donato Corbacio  
-**Email:** donatocorbacio92@gmail.com  
+**Email:** dc@donatocorbacio.dev  
 **LinkedIn:** [linkedin.com/in/donato-corbacio](https://www.linkedin.com/in/donato-corbacio/)  
 **GitHub:** [@DonatoCorbacioDev](https://github.com/DonatoCorbacioDev)
 
@@ -410,7 +410,7 @@ This project is licensed under a **Custom Non-Commercial License** - see the [LI
 - ✅ Free to review and learn from
 - ❌ Commercial use prohibited without permission
 
-For commercial licensing: donatocorbacio92@gmail.com
+For commercial licensing: dc@donatocorbacio.dev
 
 ---
 
